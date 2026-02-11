@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF to Image Converter</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- JSZip -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script>
+        // PDF.js workerの設定
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+
+    <style>
+        .drag-active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        /* スクロールバーのカスタマイズ */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-white shadow-sm sticky top-0 z-10">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="bg-blue-600 text-white p-2 rounded-lg">
+                    <i class="fa-solid fa-file-pdf text-xl"></i>
+                </div>
+                <h1 class="text-xl font-bold text-slate-800 tracking-tight">PDF to Image Converter</h1>
+            </div>
+            <div class="text-sm text-slate-500 hidden sm:block">
+                ブラウザ完結・サーバー送信なし
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-6xl mx-auto px-4 py-8 w-full">
+        
+        <!-- コントロールパネル -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                
+                <!-- ファイル選択エリア -->
+                <div class="md:col-span-2 lg:col-span-2">
+                    <label class="block text-sm font-medium text-slate-700 mb-2">PDFファイルを選択</label>
+                    <div id="drop-zone" class="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center cursor-pointer transition-colors duration-200 hover:bg-slate-50 relative">
+                        <input type="file" id="file-input" accept="application/pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <div class="pointer-events-none">
+                            <i class="fa-solid fa-cloud-arrow-up text-3xl text-slate-400 mb-2"></i>
+                            <p class="text-sm text-slate-600 font-medium">クリック または PDFをドロップ</p>
+                            <p id="file-name" class="text-xs text-slate-400 mt-1 truncate h-4"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 設定エリア -->
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1">出力形式</label>
+                        <div class="flex rounded-md shadow-sm" role="group">
+                            <button type="button" id="btn-jpeg" class="flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-l-lg hover:bg-blue-700 focus:z-10 focus:ring-2 focus:ring-blue-500 focus:text-white">
+                                JPEG
+                            </button>
+                            <button type="button" id="btn-png" class="flex-1 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-r-lg hover:bg-slate-50 focus:z-10 focus:ring-2 focus:ring-blue-500 focus:text-blue-700">
+                                PNG
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div id="quality-control">
+                        <label class="block text-sm font-medium text-slate-700 mb-1 flex justify-between">
+                            <span>画質 (JPEGのみ)</span>
+                            <span id="quality-value" class="text-blue-600">0.8</span>
+                        </label>
+                        <input type="range" id="quality-range" min="0.1" max="1.0" step="0.1" value="0.8" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                    </div>
+                </div>
+
+                <!-- アクションボタン -->
+                <div class="flex flex-col justify-end gap-3">
+                    <button id="convert-btn" disabled class="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-medium py-2.5 px-4 rounded-lg shadow-sm transition-colors duration-200 flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-gear"></i> 変換開始
+                    </button>
+                    <button id="reset-btn" class="w-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium py-2.5 px-4 rounded-lg shadow-sm transition-colors duration-200">
+                        リセット
+                    </button>
+                </div>
+            </div>
+
+            <!-- プログレスバー -->
+            <div id="progress-container" class="hidden mt-6">
+                <div class="flex justify-between text-xs text-slate-500 mb-1">
+                    <span id="progress-status">処理中...</span>
+                    <span id="progress-percent">0%</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+                    <div id="progress-bar" class="bg-blue-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 結果表示エリア -->
+        <div id="result-area" class="hidden">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-slate-800">変換結果 <span id="page-count" class="text-sm font-normal text-slate-500 ml-2">(0ページ)</span></h2>
+                <button id="download-all-btn" class="bg-green-600 hover:bg-green-700 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-sm transition-colors duration-200 flex items-center gap-2">
+                    <i class="fa-solid fa-file-zipper"></i> ZIPで一括保存
+                </button>
+            </div>
+
+            <!-- 画像グリッド -->
+            <div id="images-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- 画像カードがここに生成されます -->
+            </div>
+        </div>
+
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 py-6 mt-8">
+        <div class="max-w-6xl mx-auto px-4 text-center text-slate-400 text-sm">
+            <p>&copy; 2024 PDF to Image Tool. All processing happens locally in your browser.</p>
+        </div>
+    </footer>
+
+    <!-- スクリプト -->
+    <script>
+        // 状態管理
+        const state = {
+            file: null,
+            format: 'jpeg', // 'jpeg' or 'png'
+            quality: 0.8,
+            scale: 2.0, // 高解像度のためにスケールを上げる
+            images: [], // { blob, dataUrl, name }
+            isProcessing: false
+        };
+
+        // DOM要素
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileNameDisplay = document.getElementById('file-name');
+        const btnJpeg = document.getElementById('btn-jpeg');
+        const btnPng = document.getElementById('btn-png');
+        const qualityControl = document.getElementById('quality-control');
+        const qualityRange = document.getElementById('quality-range');
+        const qualityValue = document.getElementById('quality-value');
+        const convertBtn = document.getElementById('convert-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const progressContainer = document.getElementById('progress-container');
+        const progressBar = document.getElementById('progress-bar');
+        const progressStatus = document.getElementById('progress-status');
+        const progressPercent = document.getElementById('progress-percent');
+        const resultArea = document.getElementById('result-area');
+        const imagesGrid = document.getElementById('images-grid');
+        const downloadAllBtn = document.getElementById('download-all-btn');
+        const pageCountLabel = document.getElementById('page-count');
+
+        // イベントリスナー設定
+        fileInput.addEventListener('change', handleFileSelect);
+        
+        // ドラッグ＆ドロップ
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-active');
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-active');
+            if (e.dataTransfer.files.length > 0) {
+                fileInput.files = e.dataTransfer.files;
+                handleFileSelect({ target: fileInput });
+            }
+        });
+
+        // フォーマット切り替え
+        btnJpeg.addEventListener('click', () => setFormat('jpeg'));
+        btnPng.addEventListener('click', () => setFormat('png'));
+
+        // 画質調整
+        qualityRange.addEventListener('input', (e) => {
+            state.quality = parseFloat(e.target.value);
+            qualityValue.textContent = state.quality;
+        });
+
+        // ボタンアクション
+        convertBtn.addEventListener('click', startConversion);
+        resetBtn.addEventListener('click', resetApp);
+        downloadAllBtn.addEventListener('click', downloadZip);
+
+        // 関数定義
+
+        function setFormat(format) {
+            state.format = format;
+            if (format === 'jpeg') {
+                btnJpeg.classList.replace('bg-white', 'bg-blue-600');
+                btnJpeg.classList.replace('text-slate-700', 'text-white');
+                btnJpeg.classList.replace('border-slate-300', 'border-blue-600');
+                
+                btnPng.classList.replace('bg-blue-600', 'bg-white');
+                btnPng.classList.replace('text-white', 'text-slate-700');
+                btnPng.classList.replace('border-blue-600', 'border-slate-300');
+                
+                qualityControl.classList.remove('opacity-50', 'pointer-events-none');
+            } else {
+                btnPng.classList.replace('bg-white', 'bg-blue-600');
+                btnPng.classList.replace('text-slate-700', 'text-white');
+                btnPng.classList.replace('border-slate-300', 'border-blue-600');
+                
+                btnJpeg.classList.replace('bg-blue-600', 'bg-white');
+                btnJpeg.classList.replace('text-white', 'text-slate-700');
+                btnJpeg.classList.replace('border-blue-600', 'border-slate-300');
+                
+                qualityControl.classList.add('opacity-50', 'pointer-events-none');
+            }
+        }
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            if (file.type !== 'application/pdf') {
+                alert('PDFファイルを選択してください。');
+                return;
+            }
+
+            state.file = file;
+            fileNameDisplay.textContent = file.name;
+            convertBtn.disabled = false;
+        }
+
+        async function startConversion() {
+            if (!state.file || state.isProcessing) return;
+
+            state.isProcessing = true;
+            convertBtn.disabled = true;
+            fileInput.disabled = true;
+            resetBtn.disabled = true; // 処理中はリセット不可
+            
+            // UI初期化
+            imagesGrid.innerHTML = '';
+            state.images = [];
+            resultArea.classList.add('hidden');
+            progressContainer.classList.remove('hidden');
+            updateProgress(0, 'PDF読み込み中...');
+
+            try {
+                // PDF読み込み
+                const arrayBuffer = await state.file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+                const totalPages = pdf.numPages;
+
+                updateProgress(5, `${totalPages} ページを検出しました`);
+
+                // 各ページを処理
+                for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+                    updateProgress(
+                        5 + Math.round(((pageNum - 1) / totalPages) * 90),
+                        `ページ変換中: ${pageNum} / ${totalPages}`
+                    );
+
+                    await processPage(pdf, pageNum);
+                }
+
+                updateProgress(100, '完了！');
+                
+                // 結果表示
+                pageCountLabel.textContent = `(${state.images.length}ページ)`;
+                resultArea.classList.remove('hidden');
+                
+                // スクロール
+                resultArea.scrollIntoView({ behavior: 'smooth' });
+
+            } catch (error) {
+                console.error(error);
+                alert('変換中にエラーが発生しました: ' + error.message);
+            } finally {
+                state.isProcessing = false;
+                resetBtn.disabled = false;
+                // convertBtnは完了後も無効のまま（再実行にはリセットかファイル再選択）
+            }
+        }
+
+        async function processPage(pdf, pageNum) {
+            const page = await pdf.getPage(pageNum);
+            
+            // ビューポート設定（高解像度のためにスケールを適用）
+            const viewport = page.getViewport({ scale: state.scale });
+            
+            // キャンバス作成
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+
+            // レンダリング
+            await page.render({
+                canvasContext: context,
+                viewport: viewport
+            }).promise;
+
+            // 画像データ変換
+            const mimeType = state.format === 'jpeg' ? 'image/jpeg' : 'image/png';
+            const quality = state.format === 'jpeg' ? state.quality : undefined;
+            
+            const dataUrl = canvas.toDataURL(mimeType, quality);
+            
+            // Blob生成（ZIP用）
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, mimeType, quality));
+            
+            const filename = `${state.file.name.replace('.pdf', '')}_page-${String(pageNum).padStart(3, '0')}.${state.format === 'jpeg' ? 'jpg' : 'png'}`;
+
+            const imageData = {
+                id: pageNum,
+                dataUrl: dataUrl,
+                blob: blob,
+                filename: filename
+            };
+
+            state.images.push(imageData);
+            addImageToGrid(imageData);
+        }
+
+        function addImageToGrid(image) {
+            const div = document.createElement('div');
+            div.className = 'bg-white rounded-lg shadow border border-slate-200 overflow-hidden flex flex-col';
+            
+            div.innerHTML = `
+                <div class="relative group bg-slate-100 aspect-[3/4] flex items-center justify-center overflow-hidden">
+                    <img src="${image.dataUrl}" class="max-w-full max-h-full object-contain shadow-sm" alt="Page ${image.id}">
+                    <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-10 transition-all duration-200"></div>
+                </div>
+                <div class="p-4 flex items-center justify-between bg-white">
+                    <div class="truncate mr-2">
+                        <p class="text-sm font-medium text-slate-700 truncate" title="${image.filename}">${image.filename}</p>
+                        <p class="text-xs text-slate-500">Page ${image.id} - ${(image.blob.size / 1024).toFixed(1)} KB</p>
+                    </div>
+                    <button onclick="downloadSingle(${image.id})" class="text-blue-600 hover:text-blue-800 p-2 rounded-full hover:bg-blue-50 transition-colors" title="この画像を保存">
+                        <i class="fa-solid fa-download"></i>
+                    </button>
+                </div>
+            `;
+            
+            imagesGrid.appendChild(div);
+        }
+
+        function updateProgress(percent, text) {
+            progressBar.style.width = `${percent}%`;
+            progressPercent.textContent = `${percent}%`;
+            if (text) progressStatus.textContent = text;
+        }
+
+        // グローバルスコープに関数を公開（HTML内のonclick属性用）
+        window.downloadSingle = (id) => {
+            const image = state.images.find(img => img.id === id);
+            if (image) {
+                saveAs(image.blob, image.filename);
+            }
+        };
+
+        async function downloadZip() {
+            if (state.images.length === 0) return;
+
+            const zip = new JSZip();
+            const folder = zip.folder("images");
+
+            state.images.forEach(img => {
+                folder.file(img.filename, img.blob);
+            });
+
+            const content = await zip.generateAsync({ type: "blob" });
+            const zipName = `${state.file.name.replace('.pdf', '')}_converted.zip`;
+            saveAs(content, zipName);
+        }
+
+        // 簡易的なファイル保存ヘルパー
+        function saveAs(blob, filename) {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(link.href), 100);
+        }
+
+        function resetApp() {
+            state.file = null;
+            state.images = [];
+            state.isProcessing = false;
+            
+            fileInput.value = '';
+            fileNameDisplay.textContent = '';
+            convertBtn.disabled = true;
+            fileInput.disabled = false;
+            
+            resultArea.classList.add('hidden');
+            progressContainer.classList.add('hidden');
+            imagesGrid.innerHTML = '';
+            progressBar.style.width = '0%';
+        }
+    </script>
+</body>
+</html>
+
+
+
